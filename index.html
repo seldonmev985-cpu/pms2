@@ -1,0 +1,664 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tomaru | Hostel Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; color: #1e293b; }
+        .glass-card { background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(10px); border: 1px solid rgba(226, 232, 240, 0.8); }
+        .sidebar-link.active { background: #3b82f6; color: white; box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3); }
+        
+        .status-checked-in { background-color: #22c55e !important; color: white; }
+        .status-checked-out { background-color: #ef4444 !important; color: white; }
+        .status-pending { background-color: #3b82f6 !important; color: white; }
+        
+        .planner-container { overflow-x: auto; border-radius: 1.5rem; border: 1px solid #e2e8f0; }
+        .sticky-col { position: sticky; left: 0; background: white; z-index: 10; border-right: 2px solid #e2e8f0; }
+        .weekend-bg { background-color: #f1f5f9; }
+        
+        .guest-badge-calendar { 
+            font-size: 10px; padding: 2px 6px; border-radius: 4px; 
+            font-weight: 700; cursor: pointer; white-space: nowrap;
+            overflow: hidden; text-overflow: ellipsis; display: block; 
+            height: 20px; line-height: 16px; margin-bottom: 2px;
+        }
+        .guest-slot-empty { height: 20px; margin-bottom: 2px; }
+
+        #context-menu {
+            display: none; position: fixed; z-index: 100;
+            min-width: 160px; background: white; border: 1px solid #e2e8f0;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1); border-radius: 12px; padding: 8px;
+        }
+        .menu-item { padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; border-radius: 8px; display: flex; align-items: center; gap: 8px; }
+        .menu-item:hover { background: #f1f5f9; }
+
+        .overbook-warning { animation: pulse-red 2s infinite; border: 2px solid #ef4444 !important; }
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.4); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .tab-btn.active { background: #3b82f6; color: white; }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden" onclick="closeContextMenu()">
+
+    <!-- CONTEXT MENU -->
+    <div id="context-menu" class="glass-card">
+        <div class="menu-item text-blue-600" onclick="updateStatus('pending')"><i class="fas fa-clock w-4"></i> Set Pending</div>
+        <div class="menu-item text-green-600" onclick="updateStatus('checked-in')"><i class="fas fa-check w-4"></i> Set Check-in</div>
+        <div class="menu-item text-orange-600" onclick="updateStatus('checked-out')"><i class="fas fa-door-open w-4"></i> Set Check-out</div>
+        <hr class="my-2 border-slate-100">
+        <div class="menu-item text-slate-700" onclick="triggerEdit()"><i class="fas fa-edit w-4"></i> Edit Guest</div>
+        <div class="menu-item text-red-500" onclick="triggerDelete()"><i class="fas fa-trash w-4"></i> Delete</div>
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside class="w-72 bg-slate-900 text-white flex flex-col hidden lg:flex">
+        <div class="p-8">
+            <div class="flex items-center gap-3 mb-8">
+                <div class="bg-blue-500 p-2 rounded-lg"><i class="fas fa-torii-gate text-xl"></i></div>
+                <h1 class="text-xl font-bold tracking-tight">Tomaru <span class="text-blue-400">PMS</span></h1>
+            </div>
+            <nav class="space-y-2">
+                <button onclick="showSection('dashboard')" id="nav-dashboard" class="sidebar-link active w-full flex items-center gap-4 p-3 rounded-xl transition text-left"><i class="fas fa-columns w-5"></i> Dashboard</button>
+                <button onclick="showSection('planner')" id="nav-planner" class="sidebar-link w-full flex items-center gap-4 p-3 rounded-xl hover:bg-slate-800 transition text-slate-400 text-left"><i class="fas fa-calendar-alt w-5"></i> Monthly Planner</button>
+                <button onclick="showSection('guests')" id="nav-guests" class="sidebar-link w-full flex items-center gap-4 p-3 rounded-xl hover:bg-slate-800 transition text-slate-400 text-left"><i class="fas fa-users w-5"></i> Guest Directory</button>
+            </nav>
+        </div>
+
+        <div class="mt-auto p-6 space-y-4">
+            <div class="bg-slate-800/50 p-4 rounded-2xl border border-slate-700">
+                <p class="text-slate-400 text-[10px] uppercase font-black mb-1 tracking-widest">Active Revenue</p>
+                <h3 id="sidebar-rev" class="text-xl font-bold text-green-400">$0.00</h3>
+            </div>
+            <div class="bg-slate-800 p-4 rounded-xl flex items-center gap-3">
+                <div class="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center font-bold">TM</div>
+                <div class="text-sm font-bold">Tomaru Staff</div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="flex-1 flex flex-col overflow-hidden">
+        <header class="h-20 bg-white border-b flex items-center justify-between px-8 flex-shrink-0">
+            <div class="flex items-center gap-4 w-1/2">
+                <div class="relative w-full max-w-md">
+                    <i class="fas fa-search absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                    <input type="text" id="masterSearch" onkeyup="render()" placeholder="Search guest or room..." class="w-full pl-12 pr-4 py-2.5 bg-slate-50 border-transparent rounded-xl outline-none focus:ring-2 focus:ring-blue-500 transition">
+                </div>
+            </div>
+            <div class="flex items-center gap-6">
+                <p id="headerDate" class="text-sm font-semibold text-slate-800"></p>
+                <div class="flex items-center gap-2">
+                    <button onclick="exportData()" title="Backup / Export data" class="bg-slate-100 hover:bg-slate-200 text-slate-600 w-10 h-10 rounded-xl font-bold transition flex items-center justify-center">
+                        <i class="fas fa-download"></i>
+                    </button>
+                    <button onclick="document.getElementById('import-file').click()" title="Restore / Import data" class="bg-slate-100 hover:bg-slate-200 text-slate-600 w-10 h-10 rounded-xl font-bold transition flex items-center justify-center">
+                        <i class="fas fa-upload"></i>
+                    </button>
+                    <input type="file" id="import-file" accept=".json" class="hidden" onchange="importData(event)">
+                </div>
+                <button onclick="openBookingModal()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl font-bold transition flex items-center gap-2 shadow-lg shadow-blue-200">
+                    <i class="fas fa-plus"></i> New Check-in
+                </button>
+            </div>
+        </header>
+
+        <div id="main-scroll" class="flex-1 overflow-y-auto p-8">
+            <!-- SECTION: DASHBOARD -->
+            <section id="sec-dashboard">
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-10">
+                    <div class="glass-card p-6 rounded-2xl">
+                        <p class="text-slate-500 text-sm font-medium mb-1">Total Occupancy</p>
+                        <h3 id="stat-beds" class="text-3xl font-bold">0/0</h3>
+                        <div class="w-full bg-slate-100 h-1.5 mt-4 rounded-full overflow-hidden"><div id="stat-progress-beds" class="bg-blue-500 h-full w-0 transition-all duration-1000"></div></div>
+                    </div>
+                    <div class="glass-card p-6 rounded-2xl border-l-4 border-blue-400">
+                        <div class="flex justify-between items-start">
+                            <div>
+                                <p class="text-slate-500 text-sm font-medium mb-1">Arrivals Today</p>
+                                <h3 id="stat-in-count" class="text-3xl font-bold text-blue-600">0</h3>
+                            </div>
+                            <i class="fas fa-sign-in-alt text-blue-200 text-2xl"></i>
+                        </div>
+                        <p class="text-[10px] text-slate-400 mt-2 uppercase font-bold tracking-wider">Pending check-ins</p>
+                    </div>
+                    <div class="glass-card p-5 rounded-2xl border-l-4 border-orange-400">
+                        <div class="flex justify-between items-start mb-2">
+                            <p class="text-slate-500 text-sm font-medium">Departures Today</p>
+                            <h3 id="stat-out-count" class="text-2xl font-black text-orange-500">0</h3>
+                        </div>
+                        <div id="stat-out-list" class="max-h-20 overflow-y-auto space-y-1 pr-2"></div>
+                    </div>
+                    <div class="glass-card p-6 rounded-2xl border-l-4 border-amber-400">
+                        <p class="text-slate-500 text-sm font-medium mb-1">Dirty Dorms</p>
+                        <h3 id="stat-dirty" class="text-3xl font-bold text-amber-500">0</h3>
+                        <p class="text-xs text-slate-400 mt-2">Housekeeping needed</p>
+                    </div>
+                </div>
+                <div id="floors-container" class="space-y-12"></div>
+            </section>
+
+            <!-- SECTION: MONTHLY PLANNER -->
+            <section id="sec-planner" class="hidden">
+                <div class="flex justify-between items-center mb-6">
+                    <div><h2 class="text-2xl font-bold italic">Monthly Planner</h2><p class="text-slate-400 text-sm">Organized by Floor</p></div>
+                    <div class="flex gap-2">
+                        <select id="planner-month" onchange="renderMonthlyPlanner()" class="p-2 rounded-xl border bg-white font-bold outline-none"></select>
+                        <select id="planner-year" onchange="renderMonthlyPlanner()" class="p-2 rounded-xl border bg-white font-bold outline-none"></select>
+                    </div>
+                </div>
+                <div class="glass-card planner-container">
+                    <table class="w-full border-collapse"><thead id="planner-header"></thead><tbody id="planner-body"></tbody></table>
+                </div>
+            </section>
+
+            <!-- SECTION: GUEST DIRECTORY -->
+            <section id="sec-guests" class="hidden">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-2xl font-bold italic text-slate-800">Guest Directory</h2>
+                    <div class="flex bg-slate-200 p-1 rounded-xl">
+                        <button onclick="setGuestFilter('week')" id="filter-week" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-bold text-slate-500 transition">This Week</button>
+                        <button onclick="setGuestFilter('month')" id="filter-month" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-bold text-slate-500 transition active">This Month</button>
+                        <button onclick="setGuestFilter('all')" id="filter-all" class="tab-btn px-4 py-1.5 rounded-lg text-xs font-bold text-slate-500 transition">All History</button>
+                    </div>
+                </div>
+                <div class="glass-card rounded-2xl overflow-hidden">
+                    <table class="w-full text-left">
+                        <thead class="bg-slate-50 text-slate-500 text-xs uppercase font-bold border-b">
+                            <tr><th class="p-5">Guest</th><th class="p-5">Contact & Payment</th><th class="p-5">Room</th><th class="p-5">Stay Dates</th><th class="p-5">Status</th><th class="p-5">Actions</th></tr>
+                        </thead>
+                        <tbody id="guest-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- MODAL EDITOR -->
+    <div id="modal-editor" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-3xl w-full max-w-xl overflow-hidden shadow-2xl">
+            <div class="p-8 border-b flex justify-between items-center bg-slate-50">
+                <h3 class="text-xl font-bold text-slate-800">Guest Details</h3>
+                <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-8 grid grid-cols-2 gap-6">
+                <input type="hidden" id="edit-guest-id">
+                <div class="col-span-2">
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Guest Full Name</label>
+                    <input type="text" id="field-name" class="w-full border-slate-200 border rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="John Doe">
+                </div>
+                <div class="col-span-2">
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Email Address</label>
+                    <input type="email" id="field-email" class="w-full border-slate-200 border rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500" placeholder="guest@example.com">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Room Selection</label>
+                    <select id="field-room" class="w-full border-slate-200 border rounded-xl p-3 outline-none"></select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Payment Method</label>
+                    <select id="field-payment" class="w-full border-slate-200 border rounded-xl p-3 outline-none">
+                        <option value="cash">Cash</option>
+                        <option value="card">Credit Card</option>
+                        <option value="transfer">Bank Transfer</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Status</label>
+                    <select id="field-status" class="w-full border-slate-200 border rounded-xl p-3 outline-none">
+                        <option value="pending">Pending</option>
+                        <option value="checked-in">Checked-In</option>
+                        <option value="checked-out">Checked-Out</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">People</label>
+                    <input type="number" id="field-people" oninput="updateModalTotal()" class="w-full border-slate-200 border rounded-xl p-3">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">In</label>
+                    <input type="date" id="field-in" oninput="updateModalTotal()" class="w-full border-slate-200 border rounded-xl p-3">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Out</label>
+                    <input type="date" id="field-out" oninput="updateModalTotal()" class="w-full border-slate-200 border rounded-xl p-3">
+                </div>
+                <div class="col-span-2">
+                    <label class="block text-xs font-bold uppercase text-slate-500 mb-2">Price per Night ($)</label>
+                    <input type="number" id="field-price" oninput="updateModalTotal()" class="w-full border-slate-200 border rounded-xl p-3">
+                </div>
+                <div class="col-span-2 bg-slate-50 rounded-xl p-4 flex justify-between items-center">
+                    <span class="text-xs font-black uppercase text-slate-400">Estimated Stay Total</span>
+                    <span id="modal-total" class="text-lg font-black text-green-600">$0</span>
+                </div>
+            </div>
+            <div class="p-8 bg-slate-50 flex gap-3">
+                <button onclick="closeModal()" class="flex-1 py-3 text-slate-500 font-bold hover:bg-slate-100 rounded-xl transition">Cancel</button>
+                <button onclick="handleSave()" class="flex-1 py-3 bg-blue-600 text-white font-bold rounded-xl shadow-lg hover:bg-blue-700 transition">Save Booking</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: ROOM DETAILS -->
+    <div id="modal-room" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 hidden">
+        <div class="bg-white rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+            <div class="p-8 border-b flex justify-between items-center bg-slate-50">
+                <div>
+                    <h3 id="room-modal-title" class="text-2xl font-black text-slate-800">Dorm</h3>
+                    <p id="room-modal-sub" class="text-xs text-slate-400 font-bold uppercase tracking-wider">Type</p>
+                </div>
+                <button onclick="closeRoomModal()" class="text-slate-400 hover:text-slate-600"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="room-modal-body" class="p-8 max-h-[60vh] overflow-y-auto"></div>
+        </div>
+    </div>
+
+    <script>
+        let state = JSON.parse(localStorage.getItem('hostel_pms_v2')) || {
+            rooms: [
+                { id: 101, floor: 1, capacity: 6, type: 'Mixed Dorm', dirty: false },
+                { id: 102, floor: 1, capacity: 4, type: 'Female Dorm', dirty: false },
+                { id: 201, floor: 2, capacity: 8, type: 'Mixed Dorm', dirty: false },
+                { id: 202, floor: 2, capacity: 6, type: 'Mixed Dorm', dirty: false },
+                { id: 301, floor: 3, capacity: 2, type: 'Private Suite', dirty: false },
+                { id: 302, floor: 3, capacity: 4, type: 'Mixed Dorm', dirty: false }
+            ],
+            guests: []
+        };
+
+        let selectedGuestId = null;
+        let guestListFilter = 'month';
+        const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        let viewMonth = new Date().getMonth();
+        let viewYear = new Date().getFullYear();
+
+        function save() {
+            localStorage.setItem('hostel_pms_v2', JSON.stringify(state));
+            render();
+        }
+
+        function updateStats() {
+            const todayStr = new Date().toISOString().split('T')[0];
+            const activeGuests = state.guests.filter(g => todayStr >= g.checkIn && todayStr < g.checkOut && g.status !== 'checked-out');
+            
+            const totalOccupied = activeGuests.reduce((s, g) => s + parseInt(g.people), 0);
+            const totalCapacity = state.rooms.reduce((s, r) => s + r.capacity, 0);
+            const revenue = activeGuests.reduce((s, g) => s + (parseInt(g.people) * (parseInt(g.price) || 25)), 0);
+            
+            const departuresToday = state.guests.filter(g => g.checkOut === todayStr);
+            // MODIFICACIÓN: Cuenta solo los que no han hecho check-out todavía
+            const pendingOutCount = departuresToday.filter(g => g.status !== 'checked-out').length;
+            const arrivalsToday = state.guests.filter(g => g.checkIn === todayStr && g.status === 'pending').length;
+            
+            document.getElementById('stat-beds').innerText = `${totalOccupied}/${totalCapacity}`;
+            document.getElementById('stat-progress-beds').style.width = `${totalCapacity > 0 ? Math.min((totalOccupied/totalCapacity)*100, 100) : 0}%`;
+            document.getElementById('sidebar-rev').innerText = `$${revenue.toLocaleString()}`;
+            document.getElementById('stat-in-count').innerText = arrivalsToday;
+            document.getElementById('stat-dirty').innerText = state.rooms.filter(r => r.dirty).length;
+            
+            document.getElementById('stat-out-count').innerText = pendingOutCount;
+            document.getElementById('stat-out-list').innerHTML = departuresToday.map(g => `
+                <div class="flex justify-between items-center text-[10px] font-bold">
+                    <span class="${g.status === 'checked-out' ? 'line-through text-slate-400' : 'text-slate-700'}">${g.name}</span>
+                    <!-- MODIFICACIÓN: Si el estado NO es checked-out, poner PENDING -->
+                    <span class="px-1.5 py-0.5 rounded ${getStatusColor(g.status)} text-[8px]">${g.status !== 'checked-out' ? 'PENDING' : 'DONE'}</span>
+                </div>
+            `).join('') || '<p class="text-[10px] text-slate-300 italic">No departures</p>';
+        }
+
+        function renderDashboard(search = "") {
+            const container = document.getElementById('floors-container');
+            const todayStr = new Date().toISOString().split('T')[0];
+            container.innerHTML = '';
+
+            for (let f = 3; f >= 1; f--) {
+                const floorRooms = state.rooms.filter(r => r.floor === f);
+                const roomsHtml = floorRooms.map(room => {
+                    const guestsToShow = state.guests.filter(g => {
+                        const isThisRoom = g.roomId == room.id;
+                        const isCurrent = (todayStr >= g.checkIn && todayStr < g.checkOut && g.status !== 'checked-out');
+                        const isCheckingInToday = g.checkIn === todayStr && g.status === 'pending';
+                        const isCheckingOutToday = g.checkOut === todayStr;
+                        return isThisRoom && (isCurrent || isCheckingInToday || isCheckingOutToday);
+                    });
+
+                    const matchesSearch = room.id.toString().includes(search) || guestsToShow.some(g => g.name.toLowerCase().includes(search));
+                    if(search && !matchesSearch) return '';
+
+                    const occupied = guestsToShow.filter(g => g.status !== 'checked-out').reduce((s, g) => s + parseInt(g.people), 0);
+                    const isOverbooked = occupied > room.capacity;
+
+                    return `
+                        <div class="glass-card rounded-3xl p-6 hover:shadow-xl transition relative ${isOverbooked ? 'overbook-warning' : ''}">
+                            ${isOverbooked ? '<span class="absolute -top-3 left-1/2 -translate-x-1/2 bg-red-600 text-white text-[10px] font-black px-3 py-1 rounded-full shadow-lg">⚠️ OVERBOOKED</span>' : ''}
+                            <div class="flex justify-between items-start mb-4">
+                                <div onclick="event.stopPropagation(); openRoomModal(${room.id})" class="cursor-pointer group">
+                                    <h3 class="text-2xl font-black group-hover:text-blue-600 transition flex items-center gap-2">${room.id} <i class="fas fa-circle-info text-sm text-slate-300 group-hover:text-blue-400"></i></h3>
+                                    <p class="text-[10px] text-slate-400 font-bold uppercase">${room.type}</p>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-xl font-bold ${isOverbooked ? 'text-red-500' : 'text-slate-800'}">${occupied}</span>
+                                    <span class="text-slate-400 text-sm">/${room.capacity}</span>
+                                </div>
+                            </div>
+                            <div class="w-full bg-slate-100 h-2 rounded-full overflow-hidden mb-4"><div class="h-full ${isOverbooked ? 'bg-red-500' : 'bg-blue-500'}" style="width: ${Math.min((occupied/room.capacity)*100, 100)}%"></div></div>
+                            <div class="space-y-2">
+                                ${guestsToShow.map(g => `
+                                    <div oncontextmenu="openContextMenu(event, ${g.id})" onclick="editGuest(${g.id})" class="p-3 bg-white border border-slate-100 rounded-xl cursor-pointer hover:border-blue-300 transition ${g.status === 'checked-out' ? 'opacity-40 grayscale' : ''}">
+                                        <div class="flex justify-between items-center mb-1">
+                                            <span class="text-xs font-bold text-slate-700">${g.name}</span>
+                                            <span class="text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${getStatusColor(g.status)}">${g.status}</span>
+                                        </div>
+                                        <!-- MODIFICACIÓN: Mostrar In y Out en lugar del método de pago -->
+                                        <div class="flex justify-between text-[10px] text-slate-400 font-bold">
+                                            <span>In: ${g.checkIn}</span>
+                                            <span class="${g.checkOut === todayStr ? 'text-orange-500' : ''}">Out: ${g.checkOut}</span>
+                                        </div>
+                                    </div>
+                                `).join('') || '<p class="text-center text-slate-300 text-xs italic">No activity</p>'}
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+                if(roomsHtml.trim() !== "") {
+                    container.insertAdjacentHTML('beforeend', `<div><h4 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-6 flex items-center gap-3"><span class="w-8 h-px bg-slate-200"></span> Floor 0${f} <span class="flex-1 h-px bg-slate-200"></span></h4><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">${roomsHtml}</div></div>`);
+                }
+            }
+        }
+
+        function renderMonthlyPlanner() {
+            const m = parseInt(document.getElementById('planner-month').value);
+            const y = parseInt(document.getElementById('planner-year').value);
+            const daysInMonth = new Date(y, m + 1, 0).getDate();
+            
+            let headHtml = `<tr class="bg-slate-50 border-b"><th class="p-4 text-left text-xs font-bold text-slate-400 uppercase w-32 sticky-col border-r">Room</th>`;
+            for(let d=1; d<=daysInMonth; d++) {
+                const date = new Date(y, m, d);
+                headHtml += `<th class="p-2 border-r min-w-[80px] text-center ${date.getDay() % 6 === 0 ? 'weekend-bg text-blue-600' : ''}"><span class="block text-[9px] uppercase">${date.toLocaleDateString('en-US', { weekday: 'short' })}</span><span class="text-sm font-bold">${d}</span></th>`;
+            }
+            document.getElementById('planner-header').innerHTML = headHtml + `</tr>`;
+
+            let bodyHtml = "";
+            for (let f = 3; f >= 1; f--) {
+                bodyHtml += `<tr class="bg-slate-100/80"><td class="p-2 text-[10px] font-black text-slate-500 uppercase tracking-widest sticky-col bg-slate-100" colspan="${daysInMonth + 1}">--- Floor 0${f} ---</td></tr>`;
+                
+                const floorRooms = state.rooms.filter(r => r.floor === f);
+                bodyHtml += floorRooms.map(room => {
+                    const lanes = getGuestLanes(room.id, y, m);
+                    let cells = '';
+                    for(let d=1; d<=daysInMonth; d++) {
+                        const dateStr = `${y}-${(m+1).toString().padStart(2, '0')}-${d.toString().padStart(2, '0')}`;
+                        let laneContent = "";
+                        lanes.forEach(lane => {
+                            const guest = lane.find(g => dateStr >= g.checkIn && dateStr < g.checkOut);
+                            laneContent += guest ? `<div oncontextmenu="openContextMenu(event, ${guest.id})" onclick="editGuest(${guest.id})" class="guest-badge-calendar ${getStatusColor(guest.status)}" title="${guest.name}">${guest.name.split(' ')[0]}</div>` : `<div class="guest-slot-empty"></div>`;
+                        });
+                        cells += `<td class="p-1 border-r border-b min-h-[64px] align-top ${new Date(y, m, d).getDay() % 6 === 0 ? 'weekend-bg' : ''}">${laneContent}</td>`;
+                    }
+                    return `<tr><td class="p-4 border-r border-b sticky-col text-xs font-bold text-slate-700 bg-white">${room.id}</td>${cells}</tr>`;
+                }).join('');
+            }
+            document.getElementById('planner-body').innerHTML = bodyHtml;
+        }
+
+        function setGuestFilter(f) {
+            guestListFilter = f;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+            document.getElementById(`filter-${f}`).classList.add('active');
+            render();
+        }
+
+        function renderGuestList(search = "") {
+            const today = new Date();
+            const tbody = document.getElementById('guest-table-body');
+            
+            let filtered = state.guests.filter(g => g.name.toLowerCase().includes(search) || (g.email || '').toLowerCase().includes(search));
+            
+            if(guestListFilter === 'week') {
+                const oneWeekAgo = new Date(); oneWeekAgo.setDate(today.getDate() - 7);
+                const nextWeek = new Date(); nextWeek.setDate(today.getDate() + 7);
+                filtered = filtered.filter(g => new Date(g.checkIn) <= nextWeek && new Date(g.checkOut) >= oneWeekAgo);
+            } else if(guestListFilter === 'month') {
+                const thisMonth = today.getMonth();
+                const thisYear = today.getFullYear();
+                filtered = filtered.filter(g => {
+                    const d = new Date(g.checkIn);
+                    return d.getMonth() === thisMonth && d.getFullYear() === thisYear;
+                });
+            }
+
+            tbody.innerHTML = filtered.sort((a,b) => b.checkIn.localeCompare(a.checkIn)).map(g => `
+                <tr class="hover:bg-slate-50 transition text-sm">
+                    <td class="p-5">
+                        <p class="font-bold text-slate-800">${g.name}</p>
+                        <p class="text-[10px] text-slate-400 font-medium">${g.email || 'no-email@hostel.com'}</p>
+                    </td>
+                    <td class="p-5">
+                        <div class="flex items-center gap-2">
+                            <span class="text-xs uppercase font-black text-slate-500">${g.payment || 'cash'}</span>
+                            <i class="fas ${g.payment === 'card' ? 'fa-credit-card' : 'fa-money-bill-wave'} text-slate-300"></i>
+                        </div>
+                    </td>
+                    <td class="p-5 text-slate-600 font-bold">Dorm ${g.roomId}</td>
+                    <td class="p-5">
+                        <p class="text-slate-500 font-medium">${g.checkIn} → ${g.checkOut}</p>
+                        <p class="text-[10px] text-slate-400 font-bold">${nightsBetween(g.checkIn, g.checkOut)} nights · <span class="text-green-600">$${stayTotal(g).toLocaleString()} total</span></p>
+                    </td>
+                    <td class="p-5"><span class="px-2 py-1 rounded-full text-[10px] font-black uppercase ${getStatusColor(g.status)}">${g.status}</span></td>
+                    <td class="p-5">
+                        <button onclick="editGuest(${g.id})" class="text-blue-500 mr-3 hover:scale-110 transition"><i class="fas fa-edit"></i></button>
+                        <button onclick="deleteGuest(${g.id})" class="text-red-400 hover:scale-110 transition"><i class="fas fa-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('') || '<tr><td colspan="6" class="p-10 text-center text-slate-400 italic">No guests found for this period</td></tr>';
+        }
+
+        function getGuestLanes(roomId, year, month) {
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const monthStart = new Date(year, month, 1).toISOString().split('T')[0];
+            const monthEnd = new Date(year, month, daysInMonth).toISOString().split('T')[0];
+            const guests = state.guests.filter(g => g.roomId == roomId && g.checkIn <= monthEnd && g.checkOut >= monthStart).sort((a, b) => a.checkIn.localeCompare(b.checkIn));
+            const lanes = [];
+            guests.forEach(guest => {
+                let assignedLane = -1;
+                for (let i = 0; i < lanes.length; i++) {
+                    if (guest.checkIn >= lanes[i][lanes[i].length - 1].checkOut) { assignedLane = i; break; }
+                }
+                if (assignedLane === -1) lanes.push([guest]); else lanes[assignedLane].push(guest);
+            });
+            return lanes;
+        }
+
+        function getStatusColor(s) { if(s === 'checked-in') return 'status-checked-in'; if(s === 'checked-out') return 'status-checked-out'; return 'status-pending'; }
+
+        // --- HELPERS: nights and stay total ---
+        function nightsBetween(checkIn, checkOut) {
+            const ms = new Date(checkOut) - new Date(checkIn);
+            const n = Math.round(ms / 86400000);
+            return n > 0 ? n : 0;
+        }
+        function stayTotal(g) {
+            return nightsBetween(g.checkIn, g.checkOut) * (parseInt(g.price) || 0) * (parseInt(g.people) || 1);
+        }
+
+        // --- ROOM DETAIL MODAL ---
+        function openRoomModal(roomId) {
+            const room = state.rooms.find(r => r.id == roomId);
+            if(!room) return;
+            const todayStr = new Date().toISOString().split('T')[0];
+            const roomGuests = state.guests.filter(g => g.roomId == room.id);
+            const currentGuests = roomGuests.filter(g => todayStr >= g.checkIn && todayStr < g.checkOut && g.status !== 'checked-out');
+            const occupied = currentGuests.reduce((s, g) => s + parseInt(g.people), 0);
+            const roomRevenue = roomGuests.reduce((s, g) => s + stayTotal(g), 0);
+
+            document.getElementById('room-modal-title').innerText = `Dorm ${room.id}`;
+            document.getElementById('room-modal-sub').innerText = room.type;
+
+            let bookingsHtml = roomGuests.sort((a,b) => b.checkIn.localeCompare(a.checkIn)).map(g => `
+                <div onclick="closeRoomModal(); editGuest(${g.id})" class="p-3 bg-slate-50 rounded-xl mb-2 cursor-pointer hover:bg-slate-100 transition">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-sm font-bold text-slate-700">${g.name}</span>
+                        <span class="text-[8px] font-black uppercase px-2 py-0.5 rounded-full ${getStatusColor(g.status)}">${g.status}</span>
+                    </div>
+                    <div class="flex justify-between text-[10px] text-slate-400 font-bold">
+                        <span>${g.checkIn} → ${g.checkOut} (${nightsBetween(g.checkIn, g.checkOut)} nights)</span>
+                        <span class="text-green-600">$${stayTotal(g).toLocaleString()}</span>
+                    </div>
+                </div>
+            `).join('') || '<p class="text-center text-slate-300 text-xs italic py-4">No bookings for this room yet</p>';
+
+            document.getElementById('room-modal-body').innerHTML = `
+                <div class="grid grid-cols-3 gap-3 mb-6">
+                    <div class="bg-slate-50 p-4 rounded-xl text-center">
+                        <p class="text-[10px] text-slate-400 font-black uppercase">Occupancy</p>
+                        <p class="text-xl font-black ${occupied > room.capacity ? 'text-red-500' : 'text-slate-800'}">${occupied}/${room.capacity}</p>
+                    </div>
+                    <div class="bg-slate-50 p-4 rounded-xl text-center">
+                        <p class="text-[10px] text-slate-400 font-black uppercase">Floor</p>
+                        <p class="text-xl font-black text-slate-800">0${room.floor}</p>
+                    </div>
+                    <div class="bg-slate-50 p-4 rounded-xl text-center">
+                        <p class="text-[10px] text-slate-400 font-black uppercase">Total Revenue</p>
+                        <p class="text-xl font-black text-green-600">$${roomRevenue.toLocaleString()}</p>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between p-4 rounded-xl mb-6 ${room.dirty ? 'bg-amber-50' : 'bg-green-50'}">
+                    <div>
+                        <p class="text-xs font-black uppercase ${room.dirty ? 'text-amber-600' : 'text-green-600'}">
+                            <i class="fas ${room.dirty ? 'fa-broom' : 'fa-check-circle'}"></i>
+                            ${room.dirty ? 'Needs Housekeeping' : 'Clean & Ready'}
+                        </p>
+                    </div>
+                    <button onclick="toggleDirty(${room.id})" class="text-xs font-bold px-3 py-1.5 rounded-lg ${room.dirty ? 'bg-green-500 text-white hover:bg-green-600' : 'bg-amber-500 text-white hover:bg-amber-600'} transition">
+                        Mark as ${room.dirty ? 'Clean' : 'Dirty'}
+                    </button>
+                </div>
+                <h4 class="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-3">All Bookings (${roomGuests.length})</h4>
+                ${bookingsHtml}
+            `;
+            document.getElementById('modal-room').classList.remove('hidden');
+        }
+        function closeRoomModal() { document.getElementById('modal-room').classList.add('hidden'); }
+        function toggleDirty(roomId) {
+            state.rooms = state.rooms.map(r => r.id == roomId ? {...r, dirty: !r.dirty} : r);
+            save();
+            openRoomModal(roomId);
+        }
+
+        // --- EXPORT / IMPORT (backup) ---
+        function exportData() {
+            const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `tomaru-backup-${new Date().toISOString().split('T')[0]}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+        function importData(event) {
+            const file = event.target.files[0];
+            if(!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    if(!data.rooms || !data.guests) throw new Error("Invalid file");
+                    if(confirm("This will replace all current data. Continue?")) {
+                        state = data;
+                        save();
+                        alert("Data imported successfully.");
+                    }
+                } catch(err) {
+                    alert("Could not read that file. Make sure it is a valid Tomaru backup.");
+                }
+                event.target.value = "";
+            };
+            reader.readAsText(file);
+        }
+        
+        function showSection(section) {
+            ['dashboard', 'guests', 'planner'].forEach(s => { document.getElementById(`sec-${s}`).classList.add('hidden'); document.getElementById(`nav-${s}`).classList.remove('active'); });
+            document.getElementById(`sec-${section}`).classList.remove('hidden'); document.getElementById(`nav-${section}`).classList.add('active');
+        }
+
+        function openContextMenu(e, id) { e.preventDefault(); selectedGuestId = id; const menu = document.getElementById('context-menu'); menu.style.display = 'block'; menu.style.left = e.clientX + 'px'; menu.style.top = e.clientY + 'px'; }
+        function closeContextMenu() { document.getElementById('context-menu').style.display = 'none'; }
+        function updateStatus(newStatus) { state.guests = state.guests.map(g => g.id == selectedGuestId ? {...g, status: newStatus} : g); save(); }
+        function triggerEdit() { editGuest(selectedGuestId); }
+        function triggerDelete() { deleteGuest(selectedGuestId); }
+
+        function openBookingModal() {
+            document.getElementById('edit-guest-id').value = ""; document.getElementById('field-name').value = ""; document.getElementById('field-email').value = "";
+            const today = new Date();
+            const tomorrow = new Date(); tomorrow.setDate(today.getDate() + 1);
+            document.getElementById('field-in').value = today.toISOString().split('T')[0];
+            document.getElementById('field-out').value = tomorrow.toISOString().split('T')[0];
+            document.getElementById('field-people').value = 1; document.getElementById('field-price').value = 25; document.getElementById('field-status').value = "pending";
+            document.getElementById('modal-editor').classList.remove('hidden');
+            updateModalTotal();
+        }
+
+        function editGuest(id) {
+            const g = state.guests.find(x => x.id == id); if(!g) return;
+            document.getElementById('edit-guest-id').value = g.id; document.getElementById('field-name').value = g.name; document.getElementById('field-email').value = g.email || "";
+            document.getElementById('field-room').value = g.roomId; document.getElementById('field-payment').value = g.payment || "cash";
+            document.getElementById('field-status').value = g.status; document.getElementById('field-in').value = g.checkIn; document.getElementById('field-out').value = g.checkOut;
+            document.getElementById('field-people').value = g.people; document.getElementById('field-price').value = g.price; document.getElementById('modal-editor').classList.remove('hidden');
+            updateModalTotal();
+        }
+
+        function handleSave() {
+            const id = document.getElementById('edit-guest-id').value;
+            const guestData = { 
+                id: id ? parseInt(id) : Date.now(), 
+                name: document.getElementById('field-name').value, 
+                email: document.getElementById('field-email').value,
+                roomId: document.getElementById('field-room').value, 
+                payment: document.getElementById('field-payment').value,
+                status: document.getElementById('field-status').value, 
+                checkIn: document.getElementById('field-in').value, 
+                checkOut: document.getElementById('field-out').value, 
+                people: document.getElementById('field-people').value, 
+                price: document.getElementById('field-price').value 
+            };
+            if(!guestData.name || !guestData.checkIn || !guestData.checkOut) return alert("Please fill in the guest name and both dates.");
+            if(guestData.checkOut <= guestData.checkIn) return alert("The check-out date must be after the check-in date.");
+            if(!guestData.people || parseInt(guestData.people) < 1) return alert("The number of people must be at least 1.");
+            if(id) state.guests = state.guests.map(g => g.id == id ? guestData : g); else state.guests.push(guestData);
+            save(); closeModal();
+        }
+
+        function deleteGuest(id) { if(confirm("Delete record?")) { state.guests = state.guests.filter(g => g.id != id); save(); } }
+        function closeModal() { document.getElementById('modal-editor').classList.add('hidden'); }
+
+        function updateModalTotal() {
+            const inDate = document.getElementById('field-in').value;
+            const outDate = document.getElementById('field-out').value;
+            const people = parseInt(document.getElementById('field-people').value) || 1;
+            const price = parseInt(document.getElementById('field-price').value) || 0;
+            const total = (inDate && outDate) ? nightsBetween(inDate, outDate) * price * people : 0;
+            document.getElementById('modal-total').innerText = `$${total.toLocaleString()}`;
+        }
+        
+        function render() {
+            const search = document.getElementById('masterSearch').value.toLowerCase();
+            renderDashboard(search); renderGuestList(search); renderMonthlyPlanner(); updateStats();
+            document.getElementById('headerDate').innerText = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+            const rSel = document.getElementById('field-room'); 
+            if(rSel.innerHTML === "") rSel.innerHTML = state.rooms.map(r => `<option value="${r.id}">Dorm ${r.id} - ${r.type}</option>`).join('');
+        }
+
+        const mSel = document.getElementById('planner-month'); const ySel = document.getElementById('planner-year');
+        mSel.innerHTML = monthNames.map((m, i) => `<option value="${i}" ${i === viewMonth ? 'selected' : ''}>${m}</option>`).join('');
+        ySel.innerHTML = [2024, 2025, 2026].map(y => `<option value="${y}" ${y === viewYear ? 'selected' : ''}>${y}</option>`).join('');
+        render();
+    </script>
+</body>
+</html>
